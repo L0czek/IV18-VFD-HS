@@ -7871,6 +7871,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C49678"
+			(at 124.46 125.73 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "21286598-7763-4990-a4e5-3bf8cb46abc8")
 		)

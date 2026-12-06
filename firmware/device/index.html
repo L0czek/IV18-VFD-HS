@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>IV-18 Bench</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="wordmark" href="#display">IV-18 <span>Bench</span></a>
+      <nav aria-label="Bench sections">
+        <a href="#display">Display</a>
+        <a href="#signals">Readouts</a>
+        <a href="#console">Manual I/O</a>
+      </nav>
+      <div class="connection">
+        <i id="connection-light"></i><span id="connection">Connecting</span>
+      </div>
+    </header>
+
+    <main>
+      <section id="display" class="display-panel" aria-labelledby="display-label">
+        <div class="section-head">
+          <div>
+            <h1 id="display-label">Vacuum fluorescent display</h1>
+            <p>IV-18 tube · grids D9–D1</p>
+          </div>
+          <button id="stop" type="button" class="stop">Stop outputs</button>
+        </div>
+        <div id="tube" class="tube" role="img" aria-label="Display buffer"></div>
+        <p class="tube-caption" id="tube-caption">Output off · buffer shown</p>
+        <div class="display-controls">
+          <form id="text-form">
+            <label for="text">Display text</label>
+            <div class="pair">
+              <input id="text" name="text" value="12.345678" maxlength="18" />
+              <button type="submit" class="primary">Show</button>
+            </div>
+          </form>
+          <form id="brightness-form">
+            <label for="brightness">Brightness <output id="brightness-value">75%</output></label>
+            <div class="pair">
+              <input id="brightness" name="brightness" type="range" min="0" max="100" value="75" />
+              <button type="submit">Set</button>
+            </div>
+          </form>
+          <div class="switches">
+            <button type="button" class="primary" id="start-display">Start display</button>
+            <button type="button" id="boost" aria-pressed="false">Boost</button>
+            <button type="button" id="filament" aria-pressed="false">Filament</button>
+          </div>
+        </div>
+        <p id="display-fault" class="fault" role="status" hidden></p>
+      </section>
+
+      <section id="signals" aria-labelledby="signals-label">
+        <div class="section-head">
+          <div>
+            <h2 id="signals-label">Live readouts</h2>
+            <p>ADC rails, bus targets, and input signals</p>
+          </div>
+          <button type="button" id="scan">Scan I²C</button>
+        </div>
+        <div class="rails">
+          <div>
+            <span>USB VBUS</span><strong id="vbus">—</strong><small>GPIO2 / ADC1_CH2</small>
+          </div>
+          <div>
+            <span>Display VPP</span><strong id="vpp">—</strong><small>GPIO3 / ADC1_CH3</small>
+          </div>
+          <div>
+            <span>MQ-6 ADC</span><strong id="mq6">—</strong
+            ><small id="mq6-details">GPIO0 / ADC1_CH0</small>
+          </div>
+        </div>
+        <div class="bus-line">
+          <span id="addresses">I²C scan pending</span><span id="interrupts"></span>
+        </div>
+        <div class="readouts" id="readouts"></div>
+        <div class="toolbar">
+          <button type="button" id="sample">Sample charger ADC</button>
+          <button type="button" id="heater" aria-pressed="false">MQ-6 heater</button>
+        </div>
+      </section>
+
+      <section id="console" aria-labelledby="console-label">
+        <div class="section-head">
+          <div>
+            <h2 id="console-label">Manual I/O</h2>
+            <p>Probe electrodes, exchange bytes, or exercise individual outputs.</p>
+          </div>
+        </div>
+        <div class="console-grid">
+          <form id="pattern-form" class="control">
+            <h3>Grid pattern</h3>
+            <label
+              >Grid (1–9)<input name="grid" type="number" min="1" max="9" value="1" required
+            /></label>
+            <label
+              >Segments (A–G and .)<input name="segments" value="ABCDEFG." maxlength="8"
+            /></label>
+            <button type="submit">Apply pattern</button>
+          </form>
+          <form id="pin-form" class="control">
+            <h3>Tube electrode</h3>
+            <label>Glass pin<select name="pin" id="pin-options"></select></label>
+            <label
+              >Grid for segment<input name="grid" type="number" min="1" max="9" value="1" required
+            /></label>
+            <div class="pair">
+              <button type="submit" value="on">Set high</button>
+              <button type="submit" value="off">Set low</button>
+            </div>
+          </form>
+          <form id="i2c-form" class="control register">
+            <h3>I²C console</h3>
+            <div class="field-grid">
+              <label>Address<input name="address" value="0x6a" maxlength="4" required /></label>
+              <label>Register<input name="register" value="0x0b" maxlength="4" /></label>
+              <label
+                >Read count<input name="count" type="number" min="0" max="64" value="1" required
+              /></label>
+            </div>
+            <label
+              >Write bytes (hex)<input name="bytes" placeholder="01 FF" maxlength="192"
+            /></label>
+            <div class="pair wrap">
+              <button type="submit" value="read_regs">Read register</button>
+              <button type="submit" value="write_regs">Write register</button>
+              <button type="submit" value="transfer">Raw transfer</button>
+            </div>
+            <output id="i2c-result" aria-live="polite">—</output>
+          </form>
+          <form id="led-form" class="control">
+            <h3>WS2812B output</h3>
+            <label
+              >Pixel (−1 = all)<input
+                name="pixel"
+                type="number"
+                min="-1"
+                max="3"
+                value="-1"
+                required
+            /></label>
+            <label>Color<input name="color" type="color" value="#002020" /></label>
+            <button type="submit">Set pixel</button>
+          </form>
+          <form id="wiper-form" class="control">
+            <h3>HV trim wiper</h3>
+            <label
+              >Wiper code (0–127)<input
+                name="wiper"
+                type="number"
+                min="0"
+                max="127"
+                value="64"
+                required
+            /></label>
+            <p>R12 must be fitted for the wiper to affect VPP.</p>
+            <button type="submit">Set wiper</button>
+          </form>
+          <form id="uart-form" class="control register">
+            <h3>UART console</h3>
+            <div class="field-grid">
+              <label
+                >Port<select name="port">
+                  <option value="1">UART1 / J7</option>
+                  <option value="0">UART0 / J6</option>
+                </select></label
+              >
+              <label
+                >Baud<input
+                  name="baud"
+                  type="number"
+                  min="300"
+                  max="1000000"
+                  value="115200"
+                  required
+              /></label>
+              <label
+                >Read count<input name="count" type="number" min="0" max="64" value="0" required
+              /></label>
+            </div>
+            <label
+              >Write bytes (hex)<input name="bytes" placeholder="48 65 6C 6C 6F" maxlength="192"
+            /></label>
+            <button type="submit">Exchange bytes</button>
+            <output id="uart-result" aria-live="polite">—</output>
+          </form>
+        </div>
+      </section>
+    </main>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>

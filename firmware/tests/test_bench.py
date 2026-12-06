@@ -1,0 +1,294 @@
+"""Host tests for the MicroPython bench with simulated peripheral boundaries."""
+
+import asyncio
+import importlib
+import json
+import sys
+import time
+import unittest
+from pathlib import Path
+from struct import pack_into
+from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
+
+DEVICE = Path(__file__).resolve().parents[1] / "device"
+sys.path.insert(0, str(DEVICE))
+
+
+class Pin:
+    IN, OUT = range(2)
+
+    def __init__(self, number, mode=None, *, value=0):
+        self.number = number
+        self.level = value
+
+    def __call__(self, value=None):
+        if value is not None:
+            self.level = value
+        return self.level
+
+
+class ADC:
+    ATTN_0DB = 0
+    ATTN_11DB = 3
+
+    def __init__(self, pin, *, atten):
+        self.uv = {0: 1_100_000, 2: 877_000, 3: 625_000}[pin.number]
+
+    def read_uv(self):
+        return self.uv
+
+    def read_u16(self):
+        return 20_000
+
+
+class SPI:
+    def __init__(self, **pins):
+        self.words = []
+
+    def write(self, data):
+        self.words.append(int.from_bytes(data, "big"))
+
+
+class Bus:
+    def __init__(self, index, **options):
+        self.regs = {
+            (0x6A, 0x02): b"\x1d",
+            (0x6A, 0x0B): b"\x74",
+            (0x6A, 0x0C): b"\x00",
+            (0x6A, 0x0E): b"\x55\x56\x20\x98\x03",
+            (0x6A, 0x14): b"\x19",
+        }
+        self.calls = []
+        self.joystick = 255
+        self.ack = None
+
+    def scan(self):
+        return [0x27, 0x6A]
+
+    def readfrom_mem(self, address, register, count):
+        self.calls.append(("register", address, register, count))
+        return self.regs[address, register][:count]
+
+    def writeto_mem(self, address, register, payload):
+        self.regs[address, register] = bytes(payload)
+
+    def writeto(self, address, payload, stop):
+        self.calls.append(("write", address, payload, stop))
+        return len(payload) if self.ack is None else self.ack
+
+    def readfrom(self, address, count):
+        self.calls.append(("read", address, count))
+        return bytes((self.joystick,)) * count
+
+
+def load_device():
+    hardware = ModuleType("machine")
+    for name, value in {
+        "Pin": Pin,
+        "SoftSPI": SPI,
+        "ADC": ADC,
+        "I2C": Bus,
+        "UART": object,
+    }.items():
+        setattr(hardware, name, value)
+    pixels = ModuleType("neopixel")
+    pixels.NeoPixel = object
+    network = ModuleType("network")
+    modules = {"machine": hardware, "neopixel": pixels, "network": network}
+    time_functions = {
+        "ticks_ms": lambda: int(time.monotonic() * 1000),
+        "ticks_diff": lambda a, b: a - b,
+        "sleep_ms": lambda _ms: None,
+        "sleep_us": lambda _us: None,
+    }
+    with (
+        patch.dict(sys.modules, modules),
+        patch.multiple(time, create=True, **time_functions),
+    ):
+        return tuple(
+            importlib.import_module(name)
+            for name in ("board", "dashboard", "iv18", "bme680", "peripherals")
+        )
+
+
+board, dashboard, iv18, bme680, peripherals = load_device()
+
+
+def make_board(imu_address=None, *, mq6=False):
+    return board.Board(
+        SimpleNamespace(
+            IMU_ADDRESS=imu_address,
+            PD_FITTED=False,
+            MQ6_FITTED=mq6,
+            MQ6_LOAD_OHMS=10_000 if mq6 else None,
+            LED_COUNT=0,
+        )
+    )
+
+
+class TubeTests(unittest.TestCase):
+    def test_text_packs_grid_and_segment_bits(self):
+        tube = iv18.Tube()
+        tube.show("-12345678.")
+        tube.power(True)
+        tube.heat(True)
+        tube.refresh()
+        self.assertEqual(len(tube.spi.words), 9)
+        self.assertEqual(tube.spi.words[0], (1 << 8) | (1 << 1))
+        self.assertEqual(tube.spi.words[-1], (1 << 16) | 255)
+        self.assertEqual((tube.blank(), tube.f1(), tube.f2()), (1, 0, 0))
+
+    def test_rejects_bad_glyph_and_unconnected_electrode(self):
+        tube = iv18.Tube()
+        for text in ("123456789", "12@", "１２"):
+            with self.assertRaises(ValueError):
+                tube.show(text)
+        with self.assertRaises(ValueError):
+            tube.set_pin(6, True)
+
+    def test_can_assert_grid_only_and_clear_independent_of_segment(self):
+        tube = iv18.Tube()
+        tube.set_pin(14, True)
+        tube.power(True)
+        tube.refresh()
+        self.assertEqual(tube.spi.words, [1 << 8])
+        tube.set_pin(14, False)
+        tube.set_pin(12, True, 2)
+        tube.refresh()
+        self.assertEqual(tube.spi.words[-1], (1 << 15) | (1 << 7))
+
+
+class BoardTests(unittest.TestCase):
+    def test_status_uses_dividers_and_reads_the_joystick(self):
+        device = make_board(mq6=True)
+        device.i2c.joystick = 251
+        result = device.status()
+        self.assertAlmostEqual(result["analog"]["vbus_v"], 5.0, places=2)
+        self.assertEqual(result["analog"]["vpp_v"], 30.0)
+        self.assertAlmostEqual(result["analog"]["mq6_ohms_est"], 20_000)
+        self.assertTrue(result["devices"]["Joystick"]["contacts"]["push"])
+        self.assertEqual(device.status()["devices"]["Joystick"]["presses"]["push"], 1)
+        self.assertEqual(result["devices"]["Environment"]["status"], "No response")
+
+    def test_conflict_blocks_every_raw_route_to_charger_address(self):
+        device = make_board(0x6A)
+        for action in (
+            lambda: device.read_regs(0x6A, 1),
+            lambda: device.write_regs(0x6A, 1, "AB"),
+            lambda: device.transfer(0x6A, count=1),
+            device.sample_charger,
+        ):
+            with self.assertRaisesRegex(ValueError, "share 0x6A"):
+                action()
+        self.assertIn("conflict", device.status()["devices"]["Motion"]["status"])
+        self.assertFalse(any(call[1] == 0x6A for call in device.i2c.calls))
+
+    def test_repeated_start_and_short_write(self):
+        device = make_board()
+        self.assertEqual(device.transfer(0x27, "12", 1), b"\xff")
+        self.assertEqual(
+            device.i2c.calls[-2:], [("write", 0x27, b"\x12", False), ("read", 0x27, 1)]
+        )
+        device.i2c.ack = 0
+        with self.assertRaisesRegex(OSError, "acknowledge"):
+            device.transfer(0x27, "12", 1)
+        with self.assertRaisesRegex(ValueError, "hexadecimal"):
+            device.write_regs(0x6A, 0, "0")
+
+    def test_charger_converts_only_after_adc_sample(self):
+        device = make_board()
+        self.assertNotIn("battery_v", device.status()["devices"]["Charger"])
+        device.sample_charger()
+        self.assertEqual(device.read_regs(0x6A, 2), b"\x9d")
+        self.assertTrue(device.status()["devices"]["Charger"]["adc_busy"])
+        device.i2c.regs[0x6A, 2] = b"\x1d"
+        self.assertEqual(device.status()["devices"]["Charger"]["battery_v"], 4.004)
+
+    def test_overvoltage_shuts_down_boost_and_filament(self):
+        device = make_board()
+        device.display_power(True)
+        device.tube.heat(True)
+        device.adcs["vpp"].uv = 800_000
+        device.monitor_vpp()
+        display = device.status()["display"]
+        self.assertEqual((device.tube.hv(), device.tube.blank()), (1, 1))
+        self.assertFalse(display["boost"])
+        self.assertFalse(display["filament"])
+        self.assertIn("38.4 V", display["fault"])
+
+
+class SensorTests(unittest.TestCase):
+    def test_environment_compensates_a_valid_forced_measurement(self):
+        coeffs = bytearray(42)
+        pack_into("<hb", coeffs, 0, 26_000, 3)
+        pack_into("<Hh", coeffs, 4, 37_000, -10_000)
+        pack_into("<H", coeffs, 31, 26_000)
+        coeffs[23:26] = bytes((56, 68, 31))
+        field = bytearray(17)
+        field[0] = 0x80
+        field[2:5] = (450_000 << 4).to_bytes(3, "big")
+        field[5:8] = (500_000 << 4).to_bytes(3, "big")
+        field[8:10] = (30_000).to_bytes(2, "big")
+        field[13:15] = bytes((128, 0x38))
+        registers = {
+            0xD0: b"\x61",
+            0xF0: b"\x00",
+            0x8A: coeffs[:23],
+            0xE1: coeffs[23:37],
+            0x00: coeffs[37:],
+            0x1D: field,
+        }
+        writes = []
+        sensor = bme680.Environment(
+            lambda addr, count: registers[addr][:count],
+            lambda addr, value: writes.append((addr, value)),
+        )
+        result = sensor.read_ready()
+        self.assertAlmostEqual(result["temperature_c"], 26.04, places=1)
+        self.assertGreater(result["pressure_hpa"], 980)
+        self.assertLess(result["pressure_hpa"], 1030)
+        self.assertAlmostEqual(result["humidity_pct"], 75.53, places=1)
+        self.assertTrue(result["gas_heater_stable"])
+        self.assertAlmostEqual(result["gas_ohms"], 31281.28, places=1)
+        self.assertEqual(writes[-1], (0x74, b"\x49"))
+
+    def test_pd_only_reads_application_registers_in_app_mode(self):
+        calls = []
+
+        def read(register, count):
+            calls.append(register)
+            return b"\x04PTCH"
+
+        self.assertEqual(peripherals.pd_status(read), {"mode": "PTCH"})
+        self.assertEqual(calls, [3])
+
+
+class HttpTests(unittest.IsolatedAsyncioTestCase):
+    async def test_post_accepts_split_body(self):
+        body = b'{"action":"show","args":["12"]}'
+        reader = asyncio.StreamReader()
+        headers = (
+            "POST /api/action HTTP/1.1\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n"
+        )
+        reader.feed_data(headers.encode() + body[:10])
+        reader.feed_data(body[10:])
+        self.assertEqual(
+            await dashboard._request(reader), ("POST", "/api/action", body)
+        )
+
+    async def test_post_rejects_unexpected_content_type(self):
+        reader = asyncio.StreamReader()
+        reader.feed_data(
+            b"POST /api/action HTTP/1.1\r\nContent-Type: text/plain\r\n\r\n"
+        )
+        with self.assertRaisesRegex(ValueError, "application/json"):
+            await dashboard._request(reader)
+
+    def test_raw_reads_are_hex_and_unlisted_actions_are_rejected(self):
+        actions = dashboard._actions(make_board())
+        payload = json.dumps({"action": "read_regs", "args": [0x6A, 0x0B]}).encode()
+        self.assertEqual(dashboard._invoke(actions, payload), "74")
+        with self.assertRaisesRegex(ValueError, "Unknown action"):
+            dashboard._invoke(actions, b'{"action":"__init__"}')

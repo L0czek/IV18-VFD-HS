@@ -164,8 +164,8 @@ def serve(board):
     ap = network.WLAN(network.WLAN.IF_AP)
     password = hexlify(urandom(8)).decode()
     try:
-        ap.config(ssid="IV18-Bench", security=3, key=password, max_clients=3)
         ap.active(True)
+        ap.config(ssid="IV18-Bench", security=3, key=password, max_clients=3)
         address = ap.ifconfig()[0]
         print("Join IV18-Bench with password", password)
         print(f"Open http://{address}/  |  Ctrl-C stops the dashboard")

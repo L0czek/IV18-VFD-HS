@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from struct import pack_into
 from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 DEVICE = Path(__file__).resolve().parents[1] / "device"
 sys.path.insert(0, str(DEVICE))
@@ -262,6 +262,32 @@ class SensorTests(unittest.TestCase):
 
         self.assertEqual(peripherals.pd_status(read), {"mode": "PTCH"})
         self.assertEqual(calls, [3])
+
+
+class DashboardStartupTests(unittest.TestCase):
+    def test_enables_access_point_before_configuring_it(self):
+        device = make_board()
+        ap = Mock()
+        ap.ifconfig.return_value = ("192.168.4.1",)
+        wlan = Mock(IF_AP=1, return_value=ap)
+
+        def configure(**_settings):
+            ap.active.assert_called_once_with(True)
+
+        async def run(served_board, address):
+            self.assertIs(served_board, device)
+            self.assertEqual(address, "192.168.4.1")
+            ap.config.assert_called_once()
+
+        ap.config.side_effect = configure
+        with (
+            patch.object(dashboard.network, "WLAN", wlan, create=True),
+            patch.object(dashboard, "_run", run),
+            patch("builtins.print"),
+        ):
+            dashboard.serve(device)
+
+        self.assertEqual(ap.active.call_args_list, [call(True), call(False)])
 
 
 class HttpTests(unittest.IsolatedAsyncioTestCase):

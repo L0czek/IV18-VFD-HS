@@ -30,9 +30,8 @@ the same control methods. The VFD boost, filament, and MQ-6 heater start off.
    uvx mpremote==1.29.0 connect /dev/ttyACM0 repl
    ```
 
-4. Join **IV18-Bench** using the password printed on the serial console. Open
-   the printed HTTP address, usually `http://192.168.4.1/`. The board
-   generates a new password each time the dashboard starts.
+4. Join **IV18-Bench** using the password `Glowzilla18`. The serial console
+   prints the password and the dashboard address, usually `http://192.168.4.1/`.
 
 ### Dashboard
 

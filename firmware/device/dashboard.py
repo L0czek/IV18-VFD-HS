@@ -3,7 +3,6 @@
 import asyncio
 import json
 from binascii import hexlify
-from os import urandom
 from time import ticks_diff, ticks_ms  # ty: ignore[unresolved-import]  # MicroPython.
 
 import network  # ty: ignore[unresolved-import]  # MicroPython.
@@ -181,7 +180,7 @@ async def _run(board, address):
 def serve(board):
     """Run the access point and dashboard until interrupted from USB."""
     ap = network.WLAN(network.WLAN.IF_AP)
-    password = hexlify(urandom(8)).decode()
+    password = "Glowzilla18"
     try:
         ap.active(True)
         ap.config(ssid="IV18-Bench", security=3, key=password, max_clients=3)

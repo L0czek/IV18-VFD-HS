@@ -1,8 +1,16 @@
-"""IV-18 tube output mapping and cooperative 1:9 multiplexing."""
+"""IV-18 tube multiplexing and ESP32-C6 hardware filament drive."""
 
-from time import sleep_us
+from time import sleep_us  # ty: ignore[unresolved-import]  # MicroPython timing.
 
-from machine import Pin, SoftSPI
+from machine import PWM, Pin, SoftSPI, mem32  # ty: ignore[unresolved-import]  # MicroPython.
+
+# ESP32-C6 GPIO7/GPIO15 output selectors and LEDC registers.
+FILAMENT_OUTPUT_SELECTORS = (0x60091570, 0x60091590)
+GPIO_LATCH_OUTPUT = (1 << 9) | 128  # GPIO controls data and output enable.
+LEDC_CHANNEL_BASE = 0x60007000
+LEDC_TIMER_BASE = 0x600070A0
+FILAMENT_HZ = 20_000
+FILAMENT_DUTY = 31_457  # 48% per polarity leaves about 1 us between pulses.
 
 # HV5812 OUT1 is LSB. First bit sent moves to OUT20 after 20 clocks.
 SEGMENTS = {name: 1 << bit for bit, name in enumerate(".GFEDCBA")}
@@ -81,6 +89,8 @@ class Tube:
         self.blank = Pin(20, Pin.OUT, value=1)
         self.f1 = Pin(7, Pin.OUT, value=0)
         self.f2 = Pin(15, Pin.OUT, value=0)
+        for selector in FILAMENT_OUTPUT_SELECTORS:
+            mem32[selector] = GPIO_LATCH_OUTPUT
         self.strobe = Pin(21, Pin.OUT, value=0)
         self.clock = Pin(19, Pin.OUT, value=0)
         self.data = Pin(18, Pin.OUT, value=0)
@@ -97,7 +107,7 @@ class Tube:
         self.brightness = 75
         self.cells = [""] * 9
         self.grids = [False] * 9
-        self._phase = False
+        self._filament_pwm = [None, None]
 
     def show(self, text):
         """Show right-aligned text with periods attached to the preceding glyph."""
@@ -145,15 +155,66 @@ class Tube:
         self.enabled = bool(on)
 
     def heat(self, on):
-        """Enable alternating filament drive during refresh frames."""
-        self.f1(0)
-        self.f2(0)
-        self.filament = bool(on)
+        """Switch the continuous alternating filament drive.
+
+        Args:
+            on: True to enable the H-bridge waveform or False to leave it off.
+        """
+        if not on:
+            # Set both inputs low before releasing their LEDC channels for reuse.
+            for selector in FILAMENT_OUTPUT_SELECTORS:
+                mem32[selector] = GPIO_LATCH_OUTPUT
+            try:
+                self._stop_filament_channel(0)
+            finally:
+                self._stop_filament_channel(1)
+            self.filament = False
+        elif not self.filament:
+            try:
+                self._start_filament()
+            except BaseException:
+                self.heat(False)
+                raise
+            self.filament = True
+
+    def _stop_filament_channel(self, index):
+        pwm = self._filament_pwm[index]
+        if pwm is not None:
+            pwm.deinit()
+            self._filament_pwm[index] = None
+
+    def _start_filament(self):
+        first_pwm = PWM(self.f1, freq=FILAMENT_HZ, duty_u16=0)
+        self._filament_pwm[0] = first_pwm
+        second_pwm = PWM(self.f2, freq=FILAMENT_HZ, duty_u16=0)
+        self._filament_pwm[1] = second_pwm
+
+        first, second = (
+            mem32[selector] & 0xFF for selector in FILAMENT_OUTPUT_SELECTORS
+        )
+        if first == second or max(first, second) >= 6:
+            raise RuntimeError("Filament pins must use distinct ESP32-C6 LEDC channels")
+        first_config = LEDC_CHANNEL_BASE + 0x14 * first
+        second_config = LEDC_CHANNEL_BASE + 0x14 * second
+        timer = mem32[first_config] & 0b11
+        if timer != (mem32[second_config] & 0b11):
+            raise RuntimeError("Filament PWM channels must share an LEDC timer")
+        resolution = mem32[LEDC_TIMER_BASE + 8 * timer] & 0x1F
+        if resolution == 0:
+            raise RuntimeError("Filament LEDC timer has no duty resolution")
+
+        # HPOINT starts IN2 half a period after IN1. duty_u16 commits the phase
+        # and duty together. Both channels idle low when MicroPython stops PWM.
+        mem32[second_config + 4] = 1 << (resolution - 1)
+        first_pwm.duty_u16(FILAMENT_DUTY)
+        second_pwm.duty_u16(FILAMENT_DUTY)
 
     def stop(self):
         """Blank the VFD and turn off the boost and filament outputs."""
-        self.power(False)
-        self.heat(False)
+        try:
+            self.power(False)
+        finally:
+            self.heat(False)
 
     def set_brightness(self, percent):
         """Set the illuminated fraction of each fixed-length grid slot."""
@@ -180,18 +241,11 @@ class Tube:
         sleep_us(900 - dwell)
 
     def refresh(self):
-        """Scan one frame, ending with both filament inputs low and outputs blanked."""
-        if not (self.enabled or self.filament):
+        """Scan one display frame and leave the grids and segments blanked."""
+        if not self.enabled:
             return
         try:
             for index, segments in enumerate(self.cells):
-                if self.filament:
-                    self.f1(0)
-                    self.f2(0)
-                    self._phase = not self._phase
-                    (self.f1 if self._phase else self.f2)(1)
                 self._slot(index, segments)
         finally:
             self.blank(1)
-            self.f1(0)
-            self.f2(0)

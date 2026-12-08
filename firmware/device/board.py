@@ -1,10 +1,10 @@
 """Board controls and measurements shared by the USB REPL and browser."""
 
 from binascii import unhexlify
-from time import sleep_ms, ticks_diff, ticks_ms
+from time import sleep_ms, ticks_diff, ticks_ms  # ty: ignore[unresolved-import]  # MicroPython.
 
-from machine import ADC, I2C, UART, Pin
-from neopixel import NeoPixel
+from machine import ADC, I2C, UART, Pin  # ty: ignore[unresolved-import]  # MicroPython.
+from neopixel import NeoPixel  # ty: ignore[unresolved-import]  # MicroPython.
 
 import bench_config
 from iv18 import Tube
@@ -218,8 +218,8 @@ class Board:
 
     def start_display(self):
         """Start the display boost and alternating filament drive together."""
-        self.display_power(True)
         self.tube.heat(True)
+        self.display_power(True)
 
     def monitor_vpp(self):
         """Shut down the boost and filament if VPP exceeds 35 V."""

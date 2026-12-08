@@ -4,9 +4,9 @@ import asyncio
 import json
 from binascii import hexlify
 from os import urandom
-from time import ticks_diff, ticks_ms
+from time import ticks_diff, ticks_ms  # ty: ignore[unresolved-import]  # MicroPython.
 
-import network
+import network  # ty: ignore[unresolved-import]  # MicroPython.
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -124,11 +124,12 @@ async def _route(stream, board, actions, request):
 
 async def _connection(reader, writer, board, actions):
     try:
-        request = await asyncio.wait_for_ms(_request(reader), 2000)
-        await asyncio.wait_for_ms(_route(writer, board, actions, request), 3000)
+        wait_for_ms = asyncio.wait_for_ms  # ty: ignore[unresolved-attribute]  # MicroPython.
+        request = await wait_for_ms(_request(reader), 2000)
+        await wait_for_ms(_route(writer, board, actions, request), 3000)
     except (ValueError, TypeError, OSError) as exc:
         try:
-            await asyncio.wait_for_ms(
+            await wait_for_ms(
                 _json(writer, {"error": str(exc)}, "400 Bad Request"), 500
             )
         except (OSError, asyncio.TimeoutError):
@@ -146,6 +147,7 @@ async def _run(board, address):
     async def client(reader, writer):
         await _connection(reader, writer, board, actions)
 
+    sleep_ms = asyncio.sleep_ms  # ty: ignore[unresolved-attribute]  # MicroPython.
     server = await asyncio.start_server(client, address, 80, backlog=3)
     joystick_tick = ticks_ms()
     previous_display = (False, False)
@@ -168,9 +170,7 @@ async def _run(board, address):
             if ticks_diff(now, joystick_tick) >= 30:
                 board.poll_joystick()
                 joystick_tick = now
-            await asyncio.sleep_ms(
-                1 if board.tube.enabled or board.tube.filament else 15
-            )
+            await sleep_ms(1 if board.tube.enabled else 15)
     finally:
         server.close()
         await server.wait_closed()

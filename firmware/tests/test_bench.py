@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from struct import pack_into
 from types import ModuleType, SimpleNamespace
-from unittest.mock import Mock, call, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 DEVICE = Path(__file__).resolve().parents[1] / "device"
 sys.path.insert(0, str(DEVICE))
@@ -26,6 +26,29 @@ class Pin:
         if value is not None:
             self.level = value
         return self.level
+
+
+class PWM:
+    registers = {
+        0x60007050: 1,  # Both channels use timer 1.
+        0x60007028: 1,
+        0x600070A8: 11,
+    }
+
+    def __init__(self, pin, *, freq, duty_u16):
+        self.freq = freq
+        selector, self.channel = {7: (0x60091570, 4), 15: (0x60091590, 2)}[pin.number]
+        self.registers[selector] = self.channel
+        self.registers[0x60007004 + 20 * self.channel] = 0
+        self.duty = duty_u16
+        self.phase = 0
+
+    def duty_u16(self, duty):
+        self.duty = duty
+        self.phase = self.registers.get(0x60007004 + 20 * self.channel, 0)
+
+    def deinit(self):
+        self.duty = 0
 
 
 class ADC:
@@ -86,25 +109,28 @@ def load_device():
     hardware = ModuleType("machine")
     for name, value in {
         "Pin": Pin,
+        "PWM": PWM,
         "SoftSPI": SPI,
         "ADC": ADC,
         "I2C": Bus,
         "UART": object,
+        "mem32": PWM.registers,
     }.items():
         setattr(hardware, name, value)
     pixels = ModuleType("neopixel")
-    pixels.NeoPixel = object
+    vars(pixels)["NeoPixel"] = object
     network = ModuleType("network")
     modules = {"machine": hardware, "neopixel": pixels, "network": network}
-    time_functions = {
-        "ticks_ms": lambda: int(time.monotonic() * 1000),
-        "ticks_diff": lambda a, b: a - b,
-        "sleep_ms": lambda _ms: None,
-        "sleep_us": lambda _us: None,
-    }
     with (
         patch.dict(sys.modules, modules),
-        patch.multiple(time, create=True, **time_functions),
+        patch.multiple(
+            time,
+            create=True,
+            ticks_ms=lambda: int(time.monotonic() * 1000),
+            ticks_diff=lambda a, b: a - b,
+            sleep_ms=lambda _ms: None,
+            sleep_us=lambda _us: None,
+        ),
     ):
         return tuple(
             importlib.import_module(name)
@@ -137,7 +163,57 @@ class TubeTests(unittest.TestCase):
         self.assertEqual(len(tube.spi.words), 9)
         self.assertEqual(tube.spi.words[0], (1 << 8) | (1 << 1))
         self.assertEqual(tube.spi.words[-1], (1 << 16) | 255)
-        self.assertEqual((tube.blank(), tube.f1(), tube.f2()), (1, 0, 0))
+        self.assertEqual(tube.blank(), 1)
+
+    def test_filament_keeps_running_without_display_refresh(self):
+        tube = iv18.Tube()
+        with patch.object(iv18, "PWM", side_effect=PWM) as start_pwm:
+            tube.heat(True)
+            tube.heat(True)
+            self.assertEqual(start_pwm.call_count, 2)
+        first, second = tube._filament_pwm
+        self.assertEqual((first.freq, second.freq), (20_000, 20_000))
+        self.assertEqual((first.duty, second.duty), (31_457, 31_457))
+        self.assertEqual((first.phase, second.phase), (0, 1024))
+
+        with patch.object(tube, "_slot") as slot:
+            tube.refresh()
+            slot.assert_not_called()
+        tube.power(True)
+        tube.refresh()
+        self.assertEqual((first.duty, second.duty), (31_457, 31_457))
+        tube.heat(False)
+        self.assertFalse(tube.filament)
+        self.assertEqual((first.duty, second.duty), (0, 0))
+        self.assertEqual(
+            (PWM.registers[0x60091570], PWM.registers[0x60091590]), (640, 640)
+        )
+
+    def test_filament_start_failure_releases_pwm_and_can_retry(self):
+        tube = iv18.Tube()
+        first = PWM(tube.f1, freq=20_000, duty_u16=0)
+        with (
+            patch.object(first, "deinit", wraps=first.deinit) as deinit,
+            patch.object(
+                iv18, "PWM", side_effect=(first, RuntimeError("no PWM channel"))
+            ),
+            self.assertRaisesRegex(RuntimeError, "no PWM channel"),
+        ):
+            tube.heat(True)
+        deinit.assert_called_once_with()
+        self.assertFalse(tube.filament)
+        tube.heat(True)
+        self.assertTrue(tube.filament)
+        tube.stop()
+
+    def test_filament_requires_pwm_channels_on_the_same_timer(self):
+        tube = iv18.Tube()
+        with (
+            patch.dict(PWM.registers, {0x60007028: 2}),
+            self.assertRaisesRegex(RuntimeError, "share an LEDC timer"),
+        ):
+            tube.heat(True)
+        self.assertFalse(tube.filament)
 
     def test_rejects_bad_glyph_and_unconnected_electrode(self):
         tube = iv18.Tube()
@@ -207,8 +283,8 @@ class BoardTests(unittest.TestCase):
 
     def test_overvoltage_shuts_down_boost_and_filament(self):
         device = make_board()
-        device.display_power(True)
-        device.tube.heat(True)
+        device.start_display()
+        first, second = device.tube._filament_pwm
         device.adcs["vpp"].uv = 800_000
         with patch("builtins.print") as serial:
             device.monitor_vpp()
@@ -216,6 +292,7 @@ class BoardTests(unittest.TestCase):
         self.assertEqual((device.tube.hv(), device.tube.blank()), (1, 1))
         self.assertFalse(display["boost"])
         self.assertFalse(display["filament"])
+        self.assertEqual((first.duty, second.duty), (0, 0))
         self.assertIn("38.4 V", display["fault"])
         serial.assert_called_once_with(
             "[display] VPP shutdown: VPP reached 38.4 V (35 V limit)"
@@ -295,6 +372,27 @@ class DashboardStartupTests(unittest.TestCase):
 
 
 class HttpTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dashboard_scans_display_without_a_client(self):
+        device = make_board()
+        device.tube.show("1")
+        device.start_display()
+        server = Mock(wait_closed=AsyncMock())
+        with (
+            patch.object(dashboard.asyncio, "start_server", return_value=server),
+            patch.object(
+                dashboard.asyncio,
+                "sleep_ms",
+                AsyncMock(side_effect=(None, asyncio.CancelledError())),
+                create=True,
+            ),
+            patch("builtins.print"),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await dashboard._run(device, "192.168.4.1")
+        self.assertEqual(device.tube.spi.words, [0x10060, 0x10060])
+        server.close.assert_called_once_with()
+        device.stop()
+
     def test_display_request_logs_around_the_gpio_command(self):
         device = make_board()
         with patch("builtins.print") as serial:
@@ -314,7 +412,8 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
                 dashboard._actions(device), b'{"action":"filament","args":[true]}'
             )
         self.assertTrue(device.tube.filament)
-        self.assertEqual((device.tube.f1(), device.tube.f2()), (0, 0))
+        first, second = device.tube._filament_pwm
+        self.assertEqual((first.duty, second.duty), (31_457, 31_457))
         self.assertEqual(
             serial.call_args_list,
             [

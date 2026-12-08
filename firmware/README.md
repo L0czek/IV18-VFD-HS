@@ -37,10 +37,12 @@ the same control methods. The VFD boost, filament, and MQ-6 heater start off.
 ### Dashboard
 
 - **Display.** Enter text and select **Show** to fill the display buffer.
-  **Start display** enables the boost and filament together. The two
-  individual controls are available for bring-up. The leftmost grid supports
-  minus and dot, and periods in text attach to the preceding character. Inspect
-  VPP and the filament supply on the bench before leaving the tube powered.
+  **Start display** enables the boost and filament together. **Filament**
+  enables the heater on its own, and **Boost** enables the high-voltage
+  supply on its own. The board scans the display in the background and
+  generates the filament waveform in hardware. Both continue after the
+  browser closes. The leftmost grid supports minus and dot, and periods in
+  text attach to the preceding character.
 - **Readouts.** View the GPIO ADC rails, MQ-6 sense voltage and optional resistance
   estimate, charger state and faults, environmental and accelerometer/gyro
   data, joystick contacts and press counts, PD controller mode, and HV trim
@@ -76,7 +78,7 @@ button. The reset reason and `[display]` messages are printed on serial.
 | Last event before the symptom | What to check |
 | --- | --- |
 | `action boost [True] begin` with no `action boost complete` | GPIO4 enables the LM3478 inside the command. Trigger the scope on falling HV_EN at TP10. |
-| `action filament complete`, then `refresh begin` | The H-bridge first drives the filament in this refresh. Trigger on GPIO7 or GPIO15 rising. |
+| `action filament [True] begin` with no `action filament complete` | The command starts the H-bridge waveform. Trigger on GPIO7 or GPIO15 rising. |
 | `VPP check begin` with no `refresh begin` | Check the serial traceback and rails. With boost on, the loop samples the VPP ADC before it refreshes the tube. |
 | `VPP shutdown` | The firmware turned both outputs off and logged the measured limit violation. A new boot line is separate evidence of a reset. |
 | New `[boot]` line, watchdog message, or panic | Keep the ROM reset line and any traceback. MicroPython v1.29 groups power-on and brownout as `PWRON_RESET` and software reset and panic as `HARD_RESET`. |
@@ -109,6 +111,10 @@ the DRV8837 outputs to glass pins 1 and 13, tube orientation, and shorts
 to adjacent electrodes. If the tube is removable, compare a capture with
 it disconnected. View HEATER_A minus HEATER_B with a differential probe
 or two ground-referenced channels. Attach scope grounds to board ground.
+At 5 V, expect roughly +5 V and −5 V pulses, alternating every 25 µs,
+with about 1 µs off between them. Measure differential RMS across several
+cycles with the tube connected. Verify that both control inputs go low
+when the filament is switched off.
 For a boost-only reset, compare TP1 and TP4 with the display blank. Check
 L2 saturation current, Q2 and D4 orientation, R13 (40 mΩ), C52, and the
 RV4/R10/R11 feedback network. The PCB drives FA/SD directly to ground
@@ -285,6 +291,13 @@ Its TS input uses a fixed divider (R20 and R21, 10 kΩ each) from
   `nSLEEP` pin is tied high. Despite the `F_EN` net name, GPIO15 is IN2.
   With both inputs low the bridge is high impedance. Opposite input levels
   drive opposite polarities. [DRV8837 datasheet](https://www.ti.com/lit/ds/symlink/drv8837.pdf)
+- The IV-18 filament is rated for 5 V and 85 mA nominal. Alternating
+  polarity averages the voltage gradient along the cathode. Two ESP32-C6
+  LEDC outputs use the same 20 kHz timer. Each drives for 48% of the period,
+  with the second pulse starting half a period after the first. On a
+  5.0 V rail this gives about 4.9 V RMS before bridge losses.
+  [IV-18 specifications](https://rudatasheet.ru/tubes/iv18/)
+  [Noritake filament drive guidance](https://www.noritake-itron.jp/eng/cs/appnote_vfd/18)
 - `HV_EN` is pulled high by R6 (10 kΩ). GPIO4 low enables U16 to pull
   LM3478 FA/SD low. GPIO4 high releases FA/SD to R14's 5 V pull-up, which
   shuts down switching. [LM3478 datasheet](https://www.ti.com/lit/ds/symlink/lm3478.pdf)

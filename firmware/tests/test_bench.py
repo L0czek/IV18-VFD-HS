@@ -76,10 +76,15 @@ class SPI:
 class Bus:
     def __init__(self, index, **options):
         self.regs = {
+            (0x6A, 0x00): b"\x48",
+            (0x6A, 0x01): b"\x85",
             (0x6A, 0x02): b"\x1d",
+            (0x6A, 0x07): b"\x9d",
             (0x6A, 0x0B): b"\x74",
             (0x6A, 0x0C): b"\x00",
+            (0x6A, 0x0D): b"\x12",
             (0x6A, 0x0E): b"\x55\x56\x20\x98\x03",
+            (0x6A, 0x13): b"\xc8",
             (0x6A, 0x14): b"\x19",
         }
         self.calls = []
@@ -94,6 +99,7 @@ class Bus:
         return self.regs[address, register][:count]
 
     def writeto_mem(self, address, register, payload):
+        self.calls.append(("register write", address, register, payload))
         self.regs[address, register] = bytes(payload)
 
     def writeto(self, address, payload, stop):
@@ -254,6 +260,8 @@ class BoardTests(unittest.TestCase):
             lambda: device.write_regs(0x6A, 1, "AB"),
             lambda: device.transfer(0x6A, count=1),
             device.sample_charger,
+            device.get_charger_config,
+            lambda: device.set_charger_config({"input_current_ma": 1000}),
         ):
             with self.assertRaisesRegex(ValueError, "share 0x6A"):
                 action()
@@ -280,6 +288,100 @@ class BoardTests(unittest.TestCase):
         self.assertTrue(device.status()["devices"]["Charger"]["adc_busy"])
         device.i2c.regs[0x6A, 2] = b"\x1d"
         self.assertEqual(device.status()["devices"]["Charger"]["battery_v"], 4.004)
+
+    def test_reads_charger_config_without_writing(self):
+        device = make_board()
+        self.assertEqual(
+            device.get_charger_config(),
+            {
+                "input_current_ma": 500,
+                "ilim_enabled": True,
+                "ico_enabled": True,
+                "auto_dpdm_enabled": True,
+                "vindpm_override_mv": None,
+                "vindpm_threshold_mv": 4400,
+                "vindpm_offset_mv": 500,
+                "watchdog_s": 40,
+            },
+        )
+        self.assertFalse(any(call[0] == "register write" for call in device.i2c.calls))
+        charger = device.status()["devices"]["Charger"]
+        self.assertEqual(charger["ico_limit_ma"], 500)
+        self.assertTrue(charger["voltage_dpm_active"])
+        self.assertTrue(charger["current_dpm_active"])
+
+    def test_sets_charger_limits_and_preserves_unrelated_bits(self):
+        device = make_board()
+        device.i2c.regs[0x6A, 0] = b"\xc8"  # High-impedance mode.
+        config = device.set_charger_config(
+            {
+                "input_current_ma": 3250,
+                "ilim_enabled": False,
+                "ico_enabled": False,
+                "auto_dpdm_enabled": False,
+                "vindpm_offset_mv": 3100,
+                "vindpm_override_mv": 3900,
+                "watchdog_s": 0,
+            }
+        )
+        self.assertEqual(config["input_current_ma"], 3250)
+        self.assertFalse(config["ilim_enabled"])
+        self.assertFalse(config["ico_enabled"])
+        self.assertFalse(config["auto_dpdm_enabled"])
+        self.assertEqual(config["watchdog_s"], 0)
+        self.assertEqual(config["vindpm_offset_mv"], 3100)
+        self.assertEqual(config["vindpm_override_mv"], 3900)
+        self.assertEqual(config["vindpm_threshold_mv"], 3900)
+        for register, value in ((0, 0xBF), (1, 0x9F), (2, 0x0C), (7, 0x8D), (13, 0x8D)):
+            self.assertEqual(device.i2c.regs[0x6A, register], bytes((value,)))
+
+    def test_restores_relative_vindpm_with_a_partial_update(self):
+        device = make_board()
+        device.set_charger_config({"vindpm_override_mv": 15300})
+        device.i2c.calls.clear()
+        config = device.set_charger_config({"vindpm_override_mv": None})
+        self.assertIsNone(config["vindpm_override_mv"])
+        writes = [call for call in device.i2c.calls if call[0] == "register write"]
+        self.assertEqual(writes, [("register write", 0x6A, 0x0D, b"\x7f")])
+
+    def test_invalid_charger_config_causes_no_bus_transactions(self):
+        device = make_board()
+        device.i2c.calls.clear()
+        for setting in (
+            {"input_current_ma": 499},
+            {"input_current_ma": 3300},
+            {"input_current_ma": True},
+            {"vindpm_override_mv": 3800},
+            {"vindpm_override_mv": 15350},
+            {"vindpm_offset_mv": -100},
+            {"ilim_enabled": 0},
+            {"watchdog_s": 20},
+            {"unknown": False},
+            [],
+        ):
+            with self.subTest(setting=setting), self.assertRaises(ValueError):
+                device.set_charger_config(setting)
+        self.assertEqual(device.i2c.calls, [])
+
+    def test_charger_config_can_be_retried_after_a_partial_write(self):
+        device = make_board()
+        write_register = device.i2c.writeto_mem
+
+        def fail_current_write(address, register, payload):
+            if register == 0:
+                raise OSError("No acknowledgement")
+            write_register(address, register, payload)
+
+        settings = {"watchdog_s": 0, "input_current_ma": 1000}
+        with (
+            patch.object(device.i2c, "writeto_mem", fail_current_write),
+            self.assertRaisesRegex(OSError, "register 0x00 write failed"),
+        ):
+            device.set_charger_config(settings)
+        config = device.get_charger_config()
+        self.assertEqual(config["watchdog_s"], 0)
+        self.assertEqual(config["input_current_ma"], 500)
+        self.assertEqual(device.set_charger_config(settings)["input_current_ma"], 1000)
 
     def test_overvoltage_shuts_down_boost_and_filament(self):
         device = make_board()
@@ -449,3 +551,13 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dashboard._invoke(actions, payload), "74")
         with self.assertRaisesRegex(ValueError, "Unknown action"):
             dashboard._invoke(actions, b'{"action":"__init__"}')
+
+    def test_charger_config_actions_read_and_apply_settings(self):
+        actions = dashboard._actions(make_board())
+        initial = dashboard._invoke(actions, b'{"action":"get_charger_config"}')
+        self.assertEqual(initial["input_current_ma"], 500)
+        result = dashboard._invoke(
+            actions,
+            b'{"action":"set_charger_config","args":[{"input_current_ma":1000}]}',
+        )
+        self.assertEqual(result["input_current_ma"], 1000)

@@ -364,6 +364,18 @@ label {
   color: var(--cyan);
   font-family: ui-monospace, monospace;
 }
+.charger-control {
+  margin-top: 0.8rem;
+}
+.charger-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
 .field-grid {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;

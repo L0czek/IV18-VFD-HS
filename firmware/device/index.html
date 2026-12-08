@@ -84,6 +84,79 @@
           <button type="button" id="sample">Sample charger ADC</button>
           <button type="button" id="heater" aria-pressed="false">MQ-6 heater</button>
         </div>
+        <form id="charger-form" class="control charger-control">
+          <h3>Charger input limits</h3>
+          <fieldset id="charger-fields" class="charger-fields" disabled>
+            <label>
+              Input current limit (mA)
+              <input
+                name="input_current_ma"
+                type="number"
+                min="100"
+                max="3250"
+                step="50"
+                required
+              />
+            </label>
+            <label>
+              ILIM pin clamp
+              <select name="ilim_enabled">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </label>
+            <label>
+              Input current optimizer (ICO)
+              <select name="ico_enabled">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </label>
+            <label>
+              Fixed voltage threshold (mV)
+              <input
+                name="vindpm_override_mv"
+                type="number"
+                min="3900"
+                max="15300"
+                step="100"
+                placeholder="Automatic"
+              />
+            </label>
+            <label>
+              Automatic voltage offset (mV)
+              <input name="vindpm_offset_mv" type="number" min="0" max="3100" step="100" required />
+            </label>
+            <label>
+              Automatic USB input detection
+              <select name="auto_dpdm_enabled">
+                <option value="true">Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </label>
+            <label>
+              Charger watchdog
+              <select name="watchdog_s">
+                <option value="0">Disabled</option>
+                <option value="40">40 seconds</option>
+                <option value="80">80 seconds</option>
+                <option value="160">160 seconds</option>
+              </select>
+            </label>
+          </fieldset>
+          <p>
+            Clear the fixed threshold to use automatic voltage regulation on the next input
+            connection. The lowest fixed threshold is 3900 mV. The chip always enforces a voltage
+            threshold and a current ceiling. Watchdog expiry can restore some charger settings.
+          </p>
+          <div class="pair wrap">
+            <button type="submit" id="charger-apply" value="apply" disabled>Apply changes</button>
+            <button type="submit" id="charger-read" value="read" formnovalidate>
+              Read settings
+            </button>
+          </div>
+          <output id="charger-result" aria-live="polite"></output>
+        </form>
       </section>
 
       <section id="console" aria-labelledby="console-label">

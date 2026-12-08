@@ -33,11 +33,13 @@ const units = new Map([
   ["system_v", "V"],
   ["charger_input_v", "V"],
   ["charge_ma", "mA"],
+  ["ico_limit_ma", "mA"],
   ["accel_g", "g"],
   ["gyro_dps", "°/s"],
 ]);
 let noticeTimer;
 let statusRequest;
+let chargerConfig;
 
 function renderTube(display) {
   const energized = display.boost && display.filament && display.brightness > 0;
@@ -215,6 +217,33 @@ function bindButton(id, handler) {
   });
 }
 
+async function updateChargerConfig(data, operation) {
+  el("charger-fields").disabled = true;
+  el("charger-read").disabled = true;
+  el("charger-apply").disabled = true;
+  try {
+    if (operation === "apply") {
+      const changes = {};
+      for (const [name, value] of data.entries()) {
+        let setting = value === "" ? null : Number(value);
+        if (typeof chargerConfig[name] === "boolean") setting = value === "true";
+        if (chargerConfig[name] !== setting) changes[name] = setting;
+      }
+      chargerConfig = await action("set_charger_config", [changes]);
+    } else {
+      chargerConfig = await action("get_charger_config", []);
+    }
+    for (const field of el("charger-fields").elements) {
+      field.value = chargerConfig[field.name] ?? "";
+    }
+    return "Voltage threshold at readback · " + chargerConfig.vindpm_threshold_mv + " mV";
+  } finally {
+    el("charger-read").disabled = false;
+    el("charger-fields").disabled = !chargerConfig;
+    el("charger-apply").disabled = !chargerConfig;
+  }
+}
+
 for (const [index] of Array.from({ length: 9 }).entries()) {
   const digit = document.createElement("div");
   digit.className = "digit";
@@ -235,6 +264,7 @@ el("brightness").addEventListener("input", (event) => {
 
 bindForm("text-form", (data) => action("show", [data.get("text")]));
 bindForm("brightness-form", (data) => action("brightness", [number(data.get("brightness"))]));
+bindForm("charger-form", updateChargerConfig, "charger-result");
 bindForm("pattern-form", (data) =>
   action("pattern", [number(data.get("grid")), data.get("segments").toUpperCase()]),
 );

@@ -34,6 +34,8 @@ def _actions(board):
         "transfer": board.transfer,
         "wiper": board.set_wiper,
         "sample_charger": board.sample_charger,
+        "get_charger_config": board.get_charger_config,
+        "set_charger_config": board.set_charger_config,
         "led": board.set_led,
         "mq6_heat": board.mq6_heat,
         "uart": board.uart,

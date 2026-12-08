@@ -49,6 +49,10 @@ the same control methods. The VFD boost, filament, and MQ-6 heater start off.
   wiper. Use **Sample charger ADC** for battery voltage, system voltage,
   charger-input voltage, TS ratio, and charge current. Use **Scan I²C** after a
   change in attached devices.
+- **Charger input limits.** Select **Read settings**, edit the fields, and
+  select **Apply changes**. The form shows the register readback. The Charger
+  readout shows whether voltage or current regulation is active and reports
+  the ICO current limit when ICO is enabled.
 - **Manual I/O.** Set a grid pattern or toggle an individual glass pin. Use the
   I²C console for register reads, register writes, and registerless
   transactions, including write-then-read with a repeated start. Use
@@ -141,6 +145,7 @@ print(board.status())
 print(board.scan())
 print(board.read_regs(0x6A, 0x0B))
 board.sample_charger()
+print(board.get_charger_config())
 print(board.transfer(0x27, count=1))  # PCF8574 registerless read
 board.set_wiper(64)
 print(board.uart(1, 115200, "55 AA", count=2))
@@ -155,6 +160,40 @@ their own length field. Data can be Python bytes or space-separated hex.
 For example, after enabling the fitted LED chain, `board.set_led(-1, (0, 10, 5))`
 lights all configured pixels. Switch the optional heater with
 `board.mq6_heat(True)` and `board.mq6_heat(False)`.
+
+### BQ25895 input configuration
+
+The dashboard and USB REPL read and change the charger registers directly.
+The setter accepts a partial update and returns the configuration read back
+from the chip.
+
+```python
+print(board.set_charger_config({
+    "input_current_ma": 500,
+    "ilim_enabled": False,
+    "ico_enabled": False,
+    "vindpm_override_mv": 3900,
+}))
+print(board.set_charger_config({"vindpm_override_mv": None, "vindpm_offset_mv": 500}))
+```
+
+| Setting | Values and effect |
+| --- | --- |
+| `input_current_ma` | 100–3250 mA in 50 mA steps. Programs the charger's current ceiling. |
+| `ilim_enabled` | Enables or disables the external ILIM pin clamp. |
+| `ico_enabled` | Enables or disables the input current optimizer. Disable it for a fixed programmed current ceiling. |
+| `vindpm_override_mv` | Fixed voltage threshold, 3900–15300 mV in 100 mV steps. Use `None` or clear the dashboard field for automatic mode. |
+| `vindpm_offset_mv` | 0–3100 mV in 100 mV steps. Adjusts the threshold the chip calculates in automatic mode when input power is reconnected. |
+| `auto_dpdm_enabled` | Controls automatic input source detection on the BQ25895. Detection can rewrite the programmed current ceiling on reconnect. |
+| `watchdog_s` | 0 (disabled), 40, 80, or 160 seconds. The firmware does not service the charger watchdog. Expiry can restore some settings, including the ILIM pin clamp. |
+
+`vindpm_threshold_mv` reports the voltage threshold at readback. The lowest
+programmable threshold is 3900 mV. Voltage and current regulation remain
+active in hardware. Choose a current ceiling within the supply and board
+ratings, especially with the ILIM pin clamp disabled. Settings live in
+charger registers and may reset when the charger loses power. If an I²C write
+fails, read the settings again to see which changes took effect.
+[BQ25895 datasheet, §§ 8.2.3–8.2.6, 8.3.1, and 8.4](https://www.ti.com/lit/ds/symlink/bq25895.pdf)
 
 ### Host verification
 

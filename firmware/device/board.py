@@ -15,6 +15,8 @@ from peripherals import (
     JOYSTICK,
     PD,
     WIPER,
+    apply_charger_config,
+    charger_config,
     charger_status,
     pd_status,
     sensor,
@@ -160,6 +162,27 @@ class Board:
             self.write_regs(CHARGER, 0x02, bytes((control | 0x80,)))
         self._sampled = True
 
+    def get_charger_config(self):
+        """Return the live BQ25895 input configuration."""
+        return charger_config(self._read_charger)
+
+    def set_charger_config(self, settings):
+        """Apply selected BQ25895 input settings and return live readback.
+
+        Args:
+            settings: Updated fields from get_charger_config(), except the
+                read-only vindpm_threshold_mv. Set vindpm_override_mv to
+                None to select relative voltage regulation.
+        """
+        return apply_charger_config(
+            self._read_charger,
+            lambda reg, data: self.write_regs(CHARGER, reg, data),
+            settings,
+        )
+
+    def _read_charger(self, register, count):
+        return self.read_regs(CHARGER, register, count)
+
     def set_led(self, index, color):
         """Set one pixel (zero-based), or all pixels with index -1."""
         if self.leds is None:
@@ -295,10 +318,7 @@ class Board:
         results = {
             "Charger": self._device(
                 CHARGER,
-                lambda: charger_status(
-                    lambda register, count: self.read_regs(CHARGER, register, count),
-                    self._sampled,
-                ),
+                lambda: charger_status(self._read_charger, self._sampled),
             ),
             "HV trim": self._device(
                 WIPER, lambda: {"wiper": self.transfer(WIPER, count=1)[0]}

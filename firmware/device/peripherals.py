@@ -6,6 +6,16 @@ from struct import unpack
 from bme680 import Environment
 
 CHARGER = 0x6A
+CHARGER_INPUT_FLAGS = {
+    "ilim_enabled": (0x00, 0x40),
+    "ico_enabled": (0x02, 0x10),
+    "auto_dpdm_enabled": (0x02, 0x01),
+}
+CHARGER_STEPPED_SETTINGS = {
+    "input_current_ma": (0x00, 0x3F, 100, 3250, 50),
+    "vindpm_offset_mv": (0x01, 0x1F, 0, 3100, 100),
+}
+CHARGER_WATCHDOG_SECONDS = (0, 40, 80, 160)
 PD = 0x20
 JOYSTICK = 0x27
 WIPER = 0x2F
@@ -42,6 +52,11 @@ def charger_status(read, sampled):
         "revision": chip & 3,
         "adc_busy": bool(control & 0x80) and not bool(control & 0x40),
     }
+    dpm = read(0x13, 1)[0]
+    result["voltage_dpm_active"] = bool(dpm & 0x80)
+    result["current_dpm_active"] = bool(dpm & 0x40)
+    if control & 0x10:
+        result["ico_limit_ma"] = 100 + (dpm & 0x3F) * 50
     if (sampled or control & 0x40) and not result["adc_busy"]:
         bat, sys, ts, vbus, current = read(0x0E, 5)
         result["battery_v"] = (2304 + (bat & 127) * 20) / 1000
@@ -53,6 +68,96 @@ def charger_status(read, sampled):
         result["charge_ma"] = (current & 127) * 50
         result["thermal_regulation"] = bool(bat & 128)
     return result
+
+
+def charger_config(read):
+    """Decode the BQ25895 input configuration from its live registers.
+
+    Args:
+        read: Register reader accepting a register number and byte count.
+
+    Returns:
+        Input settings in mA, mV, and seconds. A null voltage override
+        indicates relative VINDPM mode.
+    """
+    registers = {reg: read(reg, 1)[0] for reg in (0x00, 0x01, 0x02, 0x07, 0x0D)}
+    voltage = registers[0x0D]
+    threshold = 2600 + (voltage & 0x7F) * 100
+    result = {
+        "input_current_ma": 100 + (registers[0x00] & 0x3F) * 50,
+        "vindpm_override_mv": threshold if voltage & 0x80 else None,
+        "vindpm_threshold_mv": threshold,
+        "vindpm_offset_mv": (registers[0x01] & 0x1F) * 100,
+        "watchdog_s": CHARGER_WATCHDOG_SECONDS[(registers[0x07] >> 4) & 3],
+    }
+    for key, (reg, mask) in CHARGER_INPUT_FLAGS.items():
+        result[key] = bool(registers[reg] & mask)
+    return result
+
+
+def _step_code(value, lower, upper, step, key):
+    if type(value) is not int or not lower <= value <= upper or (value - lower) % step:
+        raise ValueError(
+            f"{key} must be an integer from {lower} to {upper} in steps of {step}"
+        )
+    return (value - lower) // step
+
+
+def _charger_setting(key, value):
+    if key in CHARGER_INPUT_FLAGS:
+        if type(value) is not bool:
+            raise ValueError(f"{key} must be true or false")
+        register, mask = CHARGER_INPUT_FLAGS[key]
+        return register, mask, mask if value else 0
+    if key in CHARGER_STEPPED_SETTINGS:
+        register, mask, lower, upper, step = CHARGER_STEPPED_SETTINGS[key]
+        return register, mask, _step_code(value, lower, upper, step, key)
+    if key == "vindpm_override_mv":
+        if value is None:
+            return 0x0D, 0x80, 0
+        code = _step_code(value, 3900, 15300, 100, key) + 13
+        return 0x0D, 0xFF, 0x80 | code
+    if key == "watchdog_s":
+        if type(value) is not int or value not in CHARGER_WATCHDOG_SECONDS:
+            raise ValueError("watchdog_s must be 0, 40, 80, or 160")
+        return 0x07, 0x30, CHARGER_WATCHDOG_SECONDS.index(value) << 4
+    raise ValueError(f"Unknown charger setting {key}")
+
+
+def apply_charger_config(read, write, settings):
+    """Validate and apply a partial BQ25895 input configuration.
+
+    Args:
+        read: Register reader accepting a register number and byte count.
+        write: Register writer accepting a register number and bytes.
+        settings: Dictionary of input settings to change.
+
+    Returns:
+        The configuration read back from the charger.
+    """
+    if not isinstance(settings, dict):
+        raise ValueError("Charger settings must be an object")
+    changes = {}
+    for key, value in settings.items():
+        register, mask, bits = _charger_setting(key, value)
+        previous_mask, previous_bits = changes.get(register, (0, 0))
+        changes[register] = previous_mask | mask, previous_bits | bits
+    before = {reg: read(reg, 1)[0] for reg in changes}
+    for reg in (0x07, 0x01, 0x02, 0x00, 0x0D):
+        if reg not in changes:
+            continue
+        mask, bits = changes[reg]
+        updated = (before[reg] & ~mask) | bits
+        if updated != before[reg]:
+            if reg == 0x02:
+                updated &= ~0x82  # Do not reissue CONV_START or FORCE_DPDM.
+            try:
+                write(reg, bytes((updated,)))
+            except OSError as exc:
+                raise OSError(
+                    f"BQ25895 register 0x{reg:02X} write failed. Read settings again. {exc}"
+                ) from exc
+    return charger_config(read)
 
 
 def pd_status(read):

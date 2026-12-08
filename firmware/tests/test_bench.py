@@ -210,12 +210,16 @@ class BoardTests(unittest.TestCase):
         device.display_power(True)
         device.tube.heat(True)
         device.adcs["vpp"].uv = 800_000
-        device.monitor_vpp()
+        with patch("builtins.print") as serial:
+            device.monitor_vpp()
         display = device.status()["display"]
         self.assertEqual((device.tube.hv(), device.tube.blank()), (1, 1))
         self.assertFalse(display["boost"])
         self.assertFalse(display["filament"])
         self.assertIn("38.4 V", display["fault"])
+        serial.assert_called_once_with(
+            "[display] VPP shutdown: VPP reached 38.4 V (35 V limit)"
+        )
 
 
 class SensorTests(unittest.TestCase):
@@ -291,6 +295,34 @@ class DashboardStartupTests(unittest.TestCase):
 
 
 class HttpTests(unittest.IsolatedAsyncioTestCase):
+    def test_display_request_logs_around_the_gpio_command(self):
+        device = make_board()
+        with patch("builtins.print") as serial:
+            dashboard._invoke(
+                dashboard._actions(device), b'{"action":"boost","args":[true]}'
+            )
+        self.assertEqual(device.tube.hv(), 0)
+        self.assertEqual(
+            serial.call_args_list,
+            [
+                call("[display] action boost [True] begin"),
+                call("[display] action boost complete"),
+            ],
+        )
+        with patch("builtins.print") as serial:
+            dashboard._invoke(
+                dashboard._actions(device), b'{"action":"filament","args":[true]}'
+            )
+        self.assertTrue(device.tube.filament)
+        self.assertEqual((device.tube.f1(), device.tube.f2()), (0, 0))
+        self.assertEqual(
+            serial.call_args_list,
+            [
+                call("[display] action filament [True] begin"),
+                call("[display] action filament complete"),
+            ],
+        )
+
     async def test_post_accepts_split_body(self):
         body = b'{"action":"show","args":["12"]}'
         reader = asyncio.StreamReader()

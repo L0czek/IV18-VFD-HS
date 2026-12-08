@@ -67,6 +67,57 @@ bundle. The bench firmware leaves that configuration untouched. See the VBUS
 divider limit below before testing higher-voltage profiles.
 [TPS25751D host interface and patch loading](https://www.ti.com/lit/ug/slvucr8a/slvucr8a.pdf)
 
+### Diagnose resets on Filament or Boost
+
+Open the USB serial console as in step 3 and capture a boot and one button
+press with the other output off. Repeat from a fresh boot for the other
+button. The reset reason and `[display]` messages are printed on serial.
+
+| Last event before the symptom | What to check |
+| --- | --- |
+| `action boost [True] begin` with no `action boost complete` | GPIO4 enables the LM3478 inside the command. Trigger the scope on falling HV_EN at TP10. |
+| `action filament complete`, then `refresh begin` | The H-bridge first drives the filament in this refresh. Trigger on GPIO7 or GPIO15 rising. |
+| `VPP check begin` with no `refresh begin` | Check the serial traceback and rails. With boost on, the loop samples the VPP ADC before it refreshes the tube. |
+| `VPP shutdown` | The firmware turned both outputs off and logged the measured limit violation. A new boot line is separate evidence of a reset. |
+| New `[boot]` line, watchdog message, or panic | Keep the ROM reset line and any traceback. MicroPython v1.29 groups power-on and brownout as `PWRON_RESET` and software reset and panic as `HARD_RESET`. |
+
+Use a single-shot scope capture of TP5 (+3.3 V) and U11 pin 2
+(ESP32 CHIP_PU), then compare TP6 (VSYS) and TP4 (+5 V/charger PMID) for
+each button. Trigger on CHIP_PU falling to catch a supervisor reset. U11
+monitors +3.3 V at a nominal 3.08 V threshold. If CHIP_PU falls while
+3.3 V at U11 is steady, check its manual-reset input at pin 3. Check TP3
+(USB VBUS after F1) for input sag and TP1 for actual VPP. The browser ADC
+readouts can miss startup transients and have no input for TP4 or TP5.
+If USB disconnects during reset, capture UART0 TX on J6.1 with a 3.3 V
+serial adapter and connect ground at J6.3. Keep the adapter's power lead
+disconnected. [MAX811 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX811-MAX812.pdf)
+
+To repeat with the dashboard and Wi-Fi off, enter the REPL with Ctrl-C.
+Set brightness to zero to isolate supply startup from grid switching.
+Run one of the following REPL lines per capture. `run_frames` stops both
+outputs on exit.
+
+```python
+board.stop()
+board.tube.set_brightness(0)
+board.tube.heat(True); board.run_frames(250)  # Filament only
+board.display_power(True); board.run_frames(250)  # Boost only
+```
+
+For a filament-only reset, switch power off and check continuity from
+the DRV8837 outputs to glass pins 1 and 13, tube orientation, and shorts
+to adjacent electrodes. If the tube is removable, compare a capture with
+it disconnected. View HEATER_A minus HEATER_B with a differential probe
+or two ground-referenced channels. Attach scope grounds to board ground.
+For a boost-only reset, compare TP1 and TP4 with the display blank. Check
+L2 saturation current, Q2 and D4 orientation, R13 (40 mΩ), C52, and the
+RV4/R10/R11 feedback network. The PCB drives FA/SD directly to ground
+through U16 when enabled. TI specifies a resistor from FA/SD to ground
+to program the switching frequency. Check TP9 and the switching waveform
+against the fitted circuit. With boost disabled, the L2/D4 path can still
+feed VPP from PMID. Verify TP1 before handling the display circuit.
+[LM3478 datasheet](https://www.ti.com/lit/ds/symlink/lm3478.pdf)
+
 ### USB REPL
 
 After Ctrl-C, the startup script leaves `board` and `serve` available. In a

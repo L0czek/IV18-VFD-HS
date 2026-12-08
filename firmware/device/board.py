@@ -233,6 +233,7 @@ class Board:
         if self._fault:
             self.tube.stop()
             self._started = None
+            print(f"[display] VPP shutdown: {self._fault}")
 
     def stop(self):
         """Turn off display, MQ-6 heater and addressable LEDs."""

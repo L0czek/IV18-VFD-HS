@@ -101,7 +101,12 @@ def _invoke(actions, body):
         or not isinstance(arguments, list)
     ):
         raise ValueError("Unknown action or invalid arguments")
+    trace = name in ("boost", "filament", "start_display")
+    if trace:
+        print(f"[display] action {name} {arguments} begin")
     result = actions[name](*arguments)
+    if trace:
+        print(f"[display] action {name} complete")
     return hexlify(result).decode() if isinstance(result, bytes) else result
 
 
@@ -143,10 +148,22 @@ async def _run(board, address):
 
     server = await asyncio.start_server(client, address, 80, backlog=3)
     joystick_tick = ticks_ms()
+    previous_display = (False, False)
     try:
         while True:
+            display = (board.tube.enabled, board.tube.filament)
+            trace = display != previous_display and any(display)
+            if trace:
+                print(
+                    f"[display] boost={display[0]} filament={display[1]} VPP check begin"
+                )
             board.monitor_vpp()
+            if trace:
+                print("[display] refresh begin")
             board.tube.refresh()
+            if trace:
+                print("[display] refresh complete")
+            previous_display = (board.tube.enabled, board.tube.filament)
             now = ticks_ms()
             if ticks_diff(now, joystick_tick) >= 30:
                 board.poll_joystick()

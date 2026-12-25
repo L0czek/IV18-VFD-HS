@@ -6054,6 +6054,16 @@
 	)
 	(wire
 		(pts
+			(xy 99.06 139.7) (xy 102.87 139.7)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0cdec962-2668-46f7-a1b5-b42bf0a6dfda")
+	)
+	(wire
+		(pts
 			(xy 44.45 48.26) (xy 44.45 49.53)
 		)
 		(stroke
@@ -6984,6 +6994,16 @@
 	)
 	(wire
 		(pts
+			(xy 86.36 139.7) (xy 91.44 139.7)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "a220e659-4fbe-4379-8967-0498b8845b92")
+	)
+	(wire
+		(pts
 			(xy 195.58 72.39) (xy 199.39 72.39)
 		)
 		(stroke
@@ -6991,16 +7011,6 @@
 			(type default)
 		)
 		(uuid "a437461f-cbe5-44e7-9dd8-c3e760853860")
-	)
-	(wire
-		(pts
-			(xy 86.36 139.7) (xy 102.87 139.7)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "a6fa9f43-4868-4ac3-878c-25662fe2f9e6")
 	)
 	(wire
 		(pts
@@ -15472,6 +15482,86 @@
 		)
 	)
 	(symbol
+		(lib_id "Device:R")
+		(at 95.25 139.7 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "c27c5350-07e9-4a32-a17e-13ae7ebed564")
+		(property "Reference" "R9"
+			(at 95.25 133.35 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "40k"
+			(at 95.25 135.89 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 95.25 141.478 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 95.25 139.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 95.25 139.7 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "7f4e2adf-9b02-4bfc-8dc9-57b86310d939")
+		)
+		(pin "1"
+			(uuid "a47e7bda-a351-4f68-8d32-4f1f206ec416")
+		)
+		(instances
+			(project "iw18-hs"
+				(path "/9f21d1c7-829c-4910-99a9-b9bc821490d3/6b4aed28-ff69-41de-bba5-d678791155ce"
+					(reference "R9")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "power:+3.3V")
 		(at 251.46 33.02 0)
 		(unit 1)
@@ -17167,7 +17257,7 @@
 				)
 			)
 		)
-		(property "Value" "LDI8119-3.3EN"
+		(property "Value" "AP2112K-3.3TRG"
 			(at 229.87 29.21 0)
 			(show_name no)
 			(do_not_autoplace no)

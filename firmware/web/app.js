@@ -267,7 +267,9 @@ function renderLink(state, error) {
   for (const section of document.querySelectorAll("main > section:not(#link)")) {
     section.inert = !online;
   }
-  if (error) notify(error, true);
+  // This stays, because nobody may be looking when another device takes over.
+  setText("link-error", error || "");
+  el("link-error").hidden = !error;
   if (online) refresh();
 }
 

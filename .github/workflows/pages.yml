@@ -26,6 +26,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      # Browsers keep files from Pages for ten minutes. Without new names, they could combine the
+      # new page with the previous script.
+      - name: Add the version to the names of scripts and styles
+        working-directory: firmware/web
+        run: |
+          sed -i -E "s/\"(style\.css|app\.js)\"/\"\1?v=$GITHUB_SHA\"/" index.html
+          sed -i -E "s/\"(\.\/ble\.js)\"/\"\1?v=$GITHUB_SHA\"/" app.js
+          grep -q "style.css?v=" index.html
+          grep -q "app.js?v=" index.html
+          grep -q "ble.js?v=" app.js
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

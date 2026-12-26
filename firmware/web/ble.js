@@ -10,6 +10,10 @@ const REPLY_TIME = 15_000;
 /** The board disconnects a device that has not paired after this time. */
 const PAIRING_TIME = 60_000;
 const RECONNECTS = 5;
+/** The board's last line for a device that has to make room for another one. */
+const TAKEN_OVER = "Error: Another device took over the board";
+/** The board does not accept a replaced device again before this time. */
+const TAKEOVER_PAUSE = 10_000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -20,6 +24,8 @@ let commands;
 /** Set while someone sets up the connection, and so also handles its failure. */
 let opening = false;
 let pending;
+/** When another device took over. */
+let replaced = -Infinity;
 let received = "";
 let decoder;
 let queue = Promise.resolve();
@@ -41,6 +47,12 @@ export async function connect() {
   device.addEventListener("gattserverdisconnected", lost);
   opening = true;
   try {
+    const pause = replaced + TAKEOVER_PAUSE - Date.now();
+    if (pause > 0) {
+      report("connecting");
+      await sleep(pause);
+      if (device !== chosen) return;
+    }
     await open(chosen);
   } catch (error) {
     disconnect();
@@ -55,7 +67,7 @@ export function disconnect(error) {
   // Without a current device, `lost` stops reconnecting.
   device = undefined;
   old?.removeEventListener("gattserverdisconnected", lost);
-  close("Disconnected");
+  close(error ?? "Disconnected");
   old?.gatt.disconnect();
   report("offline", error);
 }
@@ -122,6 +134,12 @@ function receive(event) {
   if (!received.endsWith("\r\n")) return;
   const reply = received.slice(0, -2);
   received = "";
+  if (reply === TAKEN_OVER) {
+    // Reconnecting by itself, the page would fight with the other device.
+    replaced = Date.now();
+    disconnect("Another device took over the board");
+    return;
+  }
   pending?.resolve(reply);
 }
 

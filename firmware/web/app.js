@@ -60,6 +60,9 @@ function renderTube(display) {
   }
   el("tube").setAttribute("aria-label", "Segments D9 to D1: " + display.cells.join(" / "));
   setText("tube-caption", (energized ? "Output active" : "Output off") + " · buffer shown");
+  for (const button of el("shows").querySelectorAll("[data-animation]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.animation === display.animation));
+  }
   setText("display-fault", display.fault || "");
   el("display-fault").hidden = !display.fault;
 }
@@ -384,6 +387,10 @@ for (const button of el("faces").querySelectorAll("[data-face]")) {
     await action("clock", [button.dataset.face]);
   });
 }
+for (const button of el("shows").querySelectorAll("[data-animation]")) {
+  bindButton(button, () => action("animate", [button.dataset.animation]));
+}
+bindButton("animation-off", () => action("animate", [false]));
 bindButton("clock-off", () => action("clock", [false]));
 bindButton("device-time", useDeviceTime);
 bindForm("time-form", (data) => action("set_time", [data.get("time")]));

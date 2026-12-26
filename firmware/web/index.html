@@ -13,6 +13,7 @@
       <a class="wordmark" href="#display">IV-18 <span>Bench</span></a>
       <nav aria-label="Bench sections">
         <a href="#display">Display</a>
+        <a href="#animations">Animations</a>
         <a href="#clock">Clock</a>
         <a href="#signals">Readouts</a>
         <a href="#console">Manual I/O</a>
@@ -81,6 +82,31 @@
           </div>
         </div>
         <p id="display-fault" class="fault" role="status" hidden></p>
+      </section>
+
+      <section id="animations" aria-labelledby="animations-label">
+        <div class="section-head">
+          <div>
+            <h2 id="animations-label">Animations</h2>
+            <p>Each one plays until you choose something else for the tube.</p>
+          </div>
+        </div>
+        <div id="shows" class="faces" role="group" aria-label="Animations">
+          <button type="button" data-animation="party">Party<small>all in turn</small></button>
+          <button type="button" data-animation="snake">Snake<small>grows and dies</small></button>
+          <button type="button" data-animation="pacman">Pac-Man<small>ghost included</small></button>
+          <button type="button" data-animation="pong">Pong<small>plays itself</small></button>
+          <button type="button" data-animation="faces">Faces<small>very moody</small></button>
+          <button type="button" data-animation="message">Messages<small>send pizza</small></button>
+          <button type="button" data-animation="melt">Melting clock<small>a puddle of time</small></button>
+          <button type="button" data-animation="jackpot">Jackpot<small>so close</small></button>
+          <button type="button" data-animation="loading">Loading<small>99 % done</small></button>
+          <button type="button" data-animation="countdown">Countdown<small>stand back</small></button>
+          <button type="button" data-animation="bounce">Bounce<small>two balls</small></button>
+          <button type="button" data-animation="rain">Rain<small>with lightning</small></button>
+          <button type="button" data-animation="wave">Wave<small>oscilloscope</small></button>
+          <button type="button" id="animation-off">Animation off<small>clears the tube</small></button>
+        </div>
       </section>
 
       <section id="clock" aria-labelledby="clock-label">

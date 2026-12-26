@@ -345,6 +345,9 @@ label {
   display: grid;
   padding: 0.5rem 0.3rem;
 }
+.faces [aria-pressed="true"] small {
+  color: inherit;
+}
 .faces small {
   font:
     0.72rem ui-monospace,

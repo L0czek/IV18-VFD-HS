@@ -19,6 +19,10 @@
         <a href="#console">Manual I/O</a>
       </nav>
       <div class="connection">
+        <span id="battery" class="battery" role="img" hidden
+          ><span class="cell"><span id="battery-level"></span></span
+          ><span id="battery-percent"></span
+        ></span>
         <i id="connection-light"></i><span id="connection">Connecting</span>
         <button type="button" id="disconnect" hidden>Disconnect</button>
       </div>
@@ -193,6 +197,10 @@
           <button type="button" id="scan">Scan I²C</button>
         </div>
         <div class="rails">
+          <div>
+            <span>Battery</span><strong id="battery-voltage">—</strong
+            ><small id="battery-details">No reading</small>
+          </div>
           <div>
             <span>USB VBUS</span><strong id="vbus">—</strong><small>GPIO2 / ADC1_CH2</small>
           </div>

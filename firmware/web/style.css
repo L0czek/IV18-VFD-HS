@@ -95,6 +95,51 @@ nav a:hover,
 .connection i.live {
   background: var(--cyan);
 }
+.battery {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-right: 0.35rem;
+  color: var(--white);
+}
+.battery .cell {
+  position: relative;
+  width: 1.6rem;
+  height: 0.8rem;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  border-radius: 3px;
+}
+.battery .cell::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  left: calc(100% + 1px);
+  width: 2px;
+  height: 50%;
+  background: var(--muted);
+}
+#battery-level {
+  display: block;
+  height: 100%;
+  background: var(--white);
+}
+.battery.charging #battery-level {
+  background: var(--cyan);
+}
+.battery.charging::after {
+  content: "";
+  width: 0.55rem;
+  height: 0.85rem;
+  background: var(--cyan);
+  clip-path: polygon(65% 0, 0 58%, 42% 58%, 30% 100%, 100% 38%, 56% 38%);
+}
+.battery.low {
+  color: var(--warn);
+}
+.battery.low #battery-level {
+  background: var(--warn);
+}
 
 main {
   width: min(1120px, calc(100% - 2rem));
@@ -368,7 +413,7 @@ label {
 
 .rails {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-block: 1px solid var(--line);
   background: var(--panel);
 }
@@ -507,6 +552,10 @@ label {
     gap: 0.35rem 0.85rem;
     padding-block: 0.65rem;
   }
+  /* Next to the battery and the button, only the light has room. */
+  .masthead:has(#disconnect:not([hidden])) :is(.wordmark span, .live + #connection) {
+    display: none;
+  }
   nav {
     order: 3;
     width: 100%;
@@ -518,8 +567,17 @@ label {
   .switches {
     grid-column: auto;
   }
+  .rails {
+    grid-template-columns: 1fr 1fr;
+  }
   .rails > div {
     padding: 0.52rem;
+  }
+  .rails > div:nth-child(odd) {
+    border-left: 0;
+  }
+  .rails > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
   }
   .rails small {
     font-size: 0.62rem;

@@ -165,9 +165,27 @@ function formatReading(key, value) {
   return value ?? "—";
 }
 
+/** Shows the battery, which is missing without a measurement and from older firmware. */
+function renderBattery(battery) {
+  el("battery").hidden = !battery;
+  setText("battery-voltage", battery ? battery.voltage_v.toFixed(2) + " V" : "—");
+  setText("battery-details", "No reading");
+  if (!battery) return;
+  const { percent, state } = battery;
+  setText("battery-details", "~" + percent + " % · " + state);
+  setText("battery-percent", percent + " %");
+  el("battery-level").style.width = percent + "%";
+  el("battery").classList.toggle("charging", state === "charging");
+  el("battery").classList.toggle("low", percent <= 15 && state !== "charging");
+  const label = `Battery ${el("battery-voltage").textContent}, about ${percent} %, ${state}`;
+  el("battery").setAttribute("aria-label", label);
+  el("battery").title = label;
+}
+
 function renderStatus(data) {
   renderTube(data.display);
   renderClock(data.clock);
+  renderBattery(data.battery);
   const code = data.devices.Bluetooth.pairing_code;
   setText("pairing-code", code ?? "");
   el("pairing").hidden = !code;
@@ -209,6 +227,7 @@ async function update() {
   } catch {
     setText("connection", "Board offline");
     el("connection-light").classList.remove("live");
+    renderBattery();
   }
 }
 
@@ -271,6 +290,7 @@ function renderLink(state, error) {
   setText("link-error", error || "");
   el("link-error").hidden = !error;
   if (online) refresh();
+  else renderBattery();
 }
 
 function startBluetooth() {
